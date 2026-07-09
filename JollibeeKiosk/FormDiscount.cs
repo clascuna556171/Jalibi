@@ -1,31 +1,14 @@
-// ============================================================
-//  FormDiscount.cs  —  Screen 5: DISCOUNT SELECTION
-//  Owner: Leader (Member 3)
-//  (Member 2 implements ApplyDiscount in Order.cs)
-//
-//  HOW THIS SCREEN WORKS:
-//    Three RadioButtons let the customer pick their discount type.
-//    Every time the selection changes, the totals are recalculated
-//    LIVE so the customer can see the discount amount before confirming.
-//
-//  KEY CONCEPT — RADIO BUTTONS:
-//    All three RadioButtons (rbtnNoDiscount, rbtnSeniorCitizen, rbtnPWD)
-//    share the same CheckedChanged event handler.
-//    Whenever any of them changes, RefreshDiscountTotals() is called.
-//
-//  KEY CONCEPT — LIVE PREVIEW vs CONFIRMING:
-//    RefreshDiscountTotals() → PREVIEWS the discount (called on every change).
-//    BtnConfirmOrder_Click   → FINALIZES the discount in the Order object.
-//
-//  NAVIGATION:
-//    BACK           → shows opener (FormCheckout), closes this
-//    CONFIRM ORDER  → finalizes discount, opens FormReceipt
-// ============================================================
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+using JollibeeKiosk.Services;
+using JollibeeKiosk.Models;
+
 namespace JollibeeKiosk
 {
     /// <summary>
     /// Screen 5 — PWD / Senior Citizen discount selection.
-    /// Shows a live preview of the discount before the customer confirms.
+    /// Features clean aligned totals, modern flat radios, and redirects to payment selection.
     /// </summary>
     public partial class FormDiscount : Form
     {
@@ -35,31 +18,105 @@ namespace JollibeeKiosk
         {
             _opener = opener;
             InitializeComponent();
+            SetupModernUI();
+        }
+
+        // ── Custom Setup ─────────────────────────────────────────────────
+        private void SetupModernUI()
+        {
+            this.BackColor = UIStyle.LightBg;
+            panelDCBody.BackColor = UIStyle.LightBg;
+
+            // 1. Header Styling
+            panelDCHeader.BackColor = Color.White;
+            lblDCTitle.Text = "🎟️ Apply Discount";
+            lblDCTitle.Font = UIStyle.GetHeaderFont(22f);
+            lblDCTitle.ForeColor = UIStyle.DarkText;
+
+            panelDCHeader.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 2);
+                e.Graphics.DrawLine(pen, 0, panelDCHeader.Height - 1, panelDCHeader.Width, panelDCHeader.Height - 1);
+            };
+
+            // 2. Body Options Box
+            grpDiscountType.BackColor = Color.White;
+            grpDiscountType.Font = UIStyle.GetSubHeaderFont(12f);
+            grpDiscountType.ForeColor = UIStyle.RedPrimary;
+            UIStyle.ApplyRoundedCorners(grpDiscountType, 16);
+
+            grpDiscountType.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 1);
+                e.Graphics.DrawRectangle(pen, 0, 0, grpDiscountType.Width - 1, grpDiscountType.Height - 1);
+            };
+
+            rbtnNoDiscount.Font = UIStyle.GetBodyFont(11.5f);
+            rbtnNoDiscount.ForeColor = UIStyle.DarkText;
+            rbtnNoDiscount.Cursor = Cursors.Hand;
+
+            rbtnSeniorCitizen.Font = UIStyle.GetBodyFont(11.5f);
+            rbtnSeniorCitizen.ForeColor = UIStyle.DarkText;
+            rbtnSeniorCitizen.Cursor = Cursors.Hand;
+
+            rbtnPWD.Font = UIStyle.GetBodyFont(11.5f);
+            rbtnPWD.ForeColor = UIStyle.DarkText;
+            rbtnPWD.Cursor = Cursors.Hand;
+
+            // 3. Totals Text Styling
+            lblDiscountPreview.Font = UIStyle.GetBodyFont(11f, FontStyle.Italic);
+            lblDiscountPreview.ForeColor = UIStyle.MutedText;
+
+            lblDCSubtotal.Font = UIStyle.GetBodyFont(12.5f);
+            lblDCSubtotal.ForeColor = UIStyle.DarkText;
+
+            lblDCDiscount.Font = UIStyle.GetBodyFont(12.5f, FontStyle.Bold);
+            lblDCDiscount.ForeColor = UIStyle.RedPrimary;
+
+            lblDCTotal.Font = UIStyle.GetHeaderFont(22f);
+            lblDCTotal.ForeColor = UIStyle.RedPrimary;
+
+            // 4. Footer Styling
+            panelDCFooter.BackColor = Color.White;
+            panelDCFooter.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 2);
+                e.Graphics.DrawLine(pen, 0, 0, panelDCFooter.Width, 0);
+            };
+
+            btnBack.Font = UIStyle.GetBodyFont(11f, FontStyle.Bold);
+            btnBack.ForeColor = UIStyle.MutedText;
+            btnBack.BackColor = Color.White;
+            btnBack.FlatStyle = FlatStyle.Flat;
+            btnBack.FlatAppearance.BorderSize = 1;
+            btnBack.FlatAppearance.BorderColor = UIStyle.BorderColor;
+            btnBack.Size = new Size(130, 44);
+            UIStyle.ApplyRoundedCorners(btnBack, 22);
+
+            btnConfirmOrder.Font = UIStyle.GetBodyFont(11f, FontStyle.Bold);
+            btnConfirmOrder.BackColor = UIStyle.GreenSuccess;
+            btnConfirmOrder.ForeColor = Color.White;
+            btnConfirmOrder.FlatStyle = FlatStyle.Flat;
+            btnConfirmOrder.FlatAppearance.BorderSize = 0;
+            btnConfirmOrder.Size = new Size(240, 44);
+            btnConfirmOrder.Text = "✅ PROCEED TO PAYMENT";
+            UIStyle.ApplyRoundedCorners(btnConfirmOrder, 22);
         }
 
         // ── Form Load ────────────────────────────────────────────────────
-
         private void FormDiscount_Load(object sender, EventArgs e)
         {
-            rbtnNoDiscount.Checked = true;  // Default: no discount selected
+            rbtnNoDiscount.Checked = true;
             RefreshDiscountTotals();
         }
 
         // ── Discount Preview Logic ────────────────────────────────────────
-
-        /// <summary>
-        /// Updates lblDCSubtotal, lblDCDiscount, lblDCTotal every time
-        /// the customer changes the radio button selection.
-        ///
-        /// Calls KioskSession.CurrentOrder.ApplyDiscount() — Member 2 implements
-        /// the actual 15% logic inside Order.cs.
-        /// </summary>
         private void RefreshDiscountTotals()
         {
             DiscountType selected = GetSelectedDiscount();
 
             decimal subtotal    = KioskSession.CurrentOrder.CalculateSubtotal();
-            decimal discountAmt = KioskSession.CurrentOrder.ApplyDiscount(selected); // Member 2
+            decimal discountAmt = KioskSession.CurrentOrder.ApplyDiscount(selected);
             decimal total       = subtotal - discountAmt;
 
             lblDCSubtotal.Text = $"Subtotal:        ₱{subtotal,10:F2}";
@@ -71,9 +128,6 @@ namespace JollibeeKiosk
                 : $"15% {selected} discount will be applied to your order.";
         }
 
-        /// <summary>
-        /// Reads which RadioButton is checked and returns the matching DiscountType.
-        /// </summary>
         private DiscountType GetSelectedDiscount()
         {
             if (rbtnSeniorCitizen.Checked) return DiscountType.SeniorCitizen;
@@ -82,14 +136,9 @@ namespace JollibeeKiosk
         }
 
         // ── Button / Radio Events ─────────────────────────────────────────
-
-        /// <summary>
-        /// Shared event handler for all three RadioButtons.
-        /// Triggered whenever the customer switches from one option to another.
-        /// </summary>
         private void DiscountOption_CheckedChanged(object sender, EventArgs e)
         {
-            RefreshDiscountTotals();   // Recalculate and update the labels live
+            RefreshDiscountTotals();
         }
 
         private void BtnBack_Click(object sender, EventArgs e)
@@ -100,11 +149,13 @@ namespace JollibeeKiosk
 
         private void BtnConfirmOrder_Click(object sender, EventArgs e)
         {
-            // FINALIZE: write the chosen discount permanently into the Order object
+            // Apply chosen discount in order session
             KioskSession.CurrentOrder.ApplyDiscount(GetSelectedDiscount());
 
-            new FormReceipt(this).Show();
+            // Open payment method screen
+            new FormPayment(this).Show();
             this.Hide();
         }
     }
 }
+

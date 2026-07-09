@@ -1,86 +1,224 @@
-// ============================================================
-//  FormMenu.cs  —  Screen 3: FOOD MENU
-//  Owner: Leader (Member 3)
-//  (Member 1 fills in MenuRepository with real Jollibee data)
-//
-//  HOW THIS SCREEN WORKS:
-//    When the form LOADS, it reads the menu from MenuRepository
-//    and builds a "card" for each item inside a FlowLayoutPanel.
-//    Each card has the item name, price, and +/– quantity buttons.
-//
-//  KEY CONCEPT — DYNAMIC UI CREATION:
-//    Instead of designing each food card manually in the Designer,
-//    we BUILD them in code (CreateMenuItemCard method). This is
-//    because the number of items can change — we don't hard-code
-//    one button per menu item.
-//
-//  KEY CONCEPT — _uiQuantities DICTIONARY:
-//    A Dictionary<int, int> maps: MenuItem.Id → quantity on screen.
-//    This is how the number label on each card stays correct.
-//    When + is clicked: quantity++ in the dictionary AND in the Order.
-//    When – is clicked: quantity-- in the dictionary AND in the Order.
-//
-//  NAVIGATION:
-//    BACK button → shows opener (FormOrderType), closes this
-//    VIEW CART → validates cart is not empty → opens FormCheckout
-// ============================================================
+using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using JollibeeKiosk.Services;
+using JollibeeKiosk.Models;
 
 namespace JollibeeKiosk
 {
     /// <summary>
-    /// Screen 3 — Displays the full Jollibee menu with +/– quantity buttons.
-    /// Dynamically builds food cards in a FlowLayoutPanel.
+    /// Screen 3 — Displays the full Jollibee menu with a category sidebar,
+    /// dynamic food cards (emojis, calories), and popup customization modal triggers.
     /// </summary>
     public partial class FormMenu : Form
     {
         // ── Fields ───────────────────────────────────────────────────────
         private readonly Form _opener;
-
-        /// <summary>
-        /// Tracks how many of each item the customer has added to the cart.
-        /// Key = MenuItem.Id, Value = quantity selected on this screen.
-        /// </summary>
         private readonly Dictionary<int, int> _uiQuantities = new();
+
+        // Category Sidebar
+        private FlowLayoutPanel? panelCategories;
+        private readonly List<Button> _categoryButtons = new();
+        private string _activeCategory = "All";
 
         // ── Constructor ──────────────────────────────────────────────────
         public FormMenu(Form opener)
         {
             _opener = opener;
             InitializeComponent();
+            SetupModernUI();
+        }
+
+        // ── Custom Setup ─────────────────────────────────────────────────
+        private void SetupModernUI()
+        {
+            this.BackColor = UIStyle.LightBg;
+
+            // 1. Style Header
+            panelMenuHeader.BackColor = Color.White;
+            lblMenuTitle.Font = UIStyle.GetHeaderFont(22f);
+            lblMenuTitle.ForeColor = UIStyle.DarkText;
+
+            // Header bottom border
+            panelMenuHeader.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 2);
+                e.Graphics.DrawLine(pen, 0, panelMenuHeader.Height - 1, panelMenuHeader.Width, panelMenuHeader.Height - 1);
+            };
+
+            // Order Type Badge Style
+            lblMenuOrderType.Font = UIStyle.GetBodyFont(11f, FontStyle.Bold);
+            lblMenuOrderType.ForeColor = UIStyle.RedPrimary;
+            lblMenuOrderType.BackColor = Color.FromArgb(254, 242, 242); // Soft red
+            lblMenuOrderType.TextAlign = ContentAlignment.MiddleCenter;
+            lblMenuOrderType.Cursor = Cursors.Hand;
+            UIStyle.ApplyRoundedCorners(lblMenuOrderType, 12);
+            
+            lblMenuOrderType.Click += (s, e) =>
+            {
+                KioskSession.CurrentOrder.OrderType = KioskSession.CurrentOrder.OrderType == OrderType.DineIn 
+                    ? OrderType.TakeOut 
+                    : OrderType.DineIn;
+                UpdateOrderTypeBadge();
+            };
+
+            // 2. Style Footer
+            panelMenuFooter.BackColor = Color.White;
+            lblCartInfo.Font = UIStyle.GetBodyFont(13.5f, FontStyle.Bold);
+            lblCartInfo.ForeColor = UIStyle.DarkText;
+
+            // Footer top border
+            panelMenuFooter.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 2);
+                e.Graphics.DrawLine(pen, 0, 0, panelMenuFooter.Width, 0);
+            };
+
+            btnMenuBack.Font = UIStyle.GetBodyFont(11f, FontStyle.Bold);
+            btnMenuBack.ForeColor = UIStyle.MutedText;
+            btnMenuBack.BackColor = Color.White;
+            btnMenuBack.FlatStyle = FlatStyle.Flat;
+            btnMenuBack.FlatAppearance.BorderSize = 1;
+            btnMenuBack.FlatAppearance.BorderColor = UIStyle.BorderColor;
+            btnMenuBack.Size = new Size(130, 44);
+            UIStyle.ApplyRoundedCorners(btnMenuBack, 22);
+
+            btnViewCart.Font = UIStyle.GetBodyFont(11f, FontStyle.Bold);
+            btnViewCart.BackColor = UIStyle.RedPrimary;
+            btnViewCart.ForeColor = Color.White;
+            btnViewCart.FlatStyle = FlatStyle.Flat;
+            btnViewCart.FlatAppearance.BorderSize = 0;
+            btnViewCart.Size = new Size(160, 44);
+            UIStyle.ApplyRoundedCorners(btnViewCart, 22);
+
+            // 3. Create Category Panel
+            panelCategories = new FlowLayoutPanel
+            {
+                Width = 200,
+                Dock = DockStyle.Left,
+                BackColor = Color.White,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoScroll = true,
+                Padding = new Padding(0, 10, 0, 0)
+            };
+
+            // Category right border
+            panelCategories.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 2);
+                e.Graphics.DrawLine(pen, panelCategories.Width - 1, 0, panelCategories.Width - 1, panelCategories.Height);
+            };
+
+            var categories = new[] { "All", "Chicken", "Burgers", "Pasta", "Hotdog", "Sides", "Drinks", "Desserts", "Rice Meals" };
+            foreach (var cat in categories)
+            {
+                var btnCat = new Button
+                {
+                    Text = cat,
+                    Padding = new Padding(30, 0, 0, 0),
+                    Tag = cat,
+                    Size = new Size(198, 55),
+                    FlatStyle = FlatStyle.Flat,
+                    BackColor = Color.White,
+                    ForeColor = UIStyle.DarkText,
+                    Font = UIStyle.GetBodyFont(11f, FontStyle.Bold),
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    Cursor = Cursors.Hand
+                };
+                btnCat.FlatAppearance.BorderSize = 0;
+                btnCat.FlatAppearance.MouseOverBackColor = Color.FromArgb(250, 250, 250);
+                btnCat.FlatAppearance.MouseDownBackColor = Color.FromArgb(240, 240, 240);
+
+                // Custom paint active category bar
+                btnCat.Paint += (s, e) =>
+                {
+                    if (s is Button b && b.Tag?.ToString() == _activeCategory)
+                    {
+                        using var brush = new SolidBrush(UIStyle.RedPrimary);
+                        e.Graphics.FillRectangle(brush, 0, 0, 6, b.Height);
+                    }
+                };
+
+                btnCat.Click += (s, e) =>
+                {
+                    if (s is Button b)
+                    {
+                        _activeCategory = b.Tag?.ToString() ?? "All";
+                        UpdateCategoryButtonStyles();
+                        FilterMenuCards();
+                    }
+                };
+
+                _categoryButtons.Add(btnCat);
+                panelCategories.Controls.Add(btnCat);
+            }
+
+            // Docking adjustment
+            this.Controls.Add(panelCategories);
+            panelCategories.SendToBack(); // Let Left dock take its space first
+            flpMenuItems.BringToFront();  // Let Fill dock take remaining space
+
+            UpdateCategoryButtonStyles();
+        }
+
+        private void UpdateCategoryButtonStyles()
+        {
+            foreach (var btn in _categoryButtons)
+            {
+                bool isActive = btn.Tag?.ToString() == _activeCategory;
+                btn.ForeColor = isActive ? UIStyle.RedPrimary : UIStyle.DarkText;
+                btn.BackColor = isActive ? Color.FromArgb(254, 242, 242) : Color.White;
+                btn.Invalidate();
+            }
+        }
+
+        private void FilterMenuCards()
+        {
+            foreach (Control card in flpMenuItems.Controls)
+            {
+                if (card.Tag is int itemId)
+                {
+                    var item = MenuRepository.GetById(itemId);
+                    if (item != null)
+                    {
+                        bool visible = _activeCategory == "All" || item.Category.Equals(_activeCategory, StringComparison.OrdinalIgnoreCase);
+                        card.Visible = visible;
+                    }
+                }
+            }
+        }
+
+        private void UpdateOrderTypeBadge()
+        {
+            lblMenuOrderType.Text = KioskSession.CurrentOrder.OrderType == OrderType.DineIn
+                ? "🍽️  Dine In (Toggle)"
+                : "🥡  Take Out (Toggle)";
         }
 
         // ── Form Load ────────────────────────────────────────────────────
-
-        /// <summary>
-        /// Runs automatically when the form first opens.
-        /// Loads menu items from MenuRepository and builds the card grid.
-        /// </summary>
         private void FormMenu_Load(object sender, EventArgs e)
         {
+            // Sync with current order quantities in session
+            _uiQuantities.Clear();
+            foreach (var oi in KioskSession.CurrentOrder.Items)
+            {
+                _uiQuantities[oi.Item.Id] = oi.Quantity;
+            }
+
+            UpdateOrderTypeBadge();
             LoadMenuCards();
+            FilterMenuCards();
         }
 
         // ── Screen Loading ────────────────────────────────────────────────
-
-        /// <summary>
-        /// Populates flpMenuItems with one card per menu item.
-        /// Calls MenuRepository.GetAll() — Member 1 provides the real data there.
-        /// </summary>
         private void LoadMenuCards()
         {
-            // Update the header label to show the order type chosen in Screen 2
-            lblMenuOrderType.Text = KioskSession.CurrentOrder.OrderType == OrderType.DineIn
-                ? "🍽️  Dine In"
-                : "🥡  Take Out";
-
-            // Clear any existing cards (in case form is shown again after being hidden)
             flpMenuItems.Controls.Clear();
-
-            // Ask Member 1's MenuRepository for all menu items
             List<MenuItem> allItems = MenuRepository.GetAll();
 
-            // Build one card panel per item and add to the FlowLayoutPanel
             foreach (MenuItem item in allItems)
             {
                 Panel card = CreateMenuItemCard(item);
@@ -90,161 +228,436 @@ namespace JollibeeKiosk
             RefreshCartFooter();
         }
 
-        // ── Card Builder ─────────────────────────────────────────────────
+        // ── Helper for beautiful pastel colors ───────────────────────────
+        private Color GetPastelColor(string name)
+        {
+            int hash = name.GetHashCode();
+            int r = (hash & 0xFF0000) >> 16;
+            int g = (hash & 0x00FF00) >> 8;
+            int b = hash & 0x0000FF;
+            return Color.FromArgb((r + 255) / 2, (g + 255) / 2, (b + 255) / 2);
+        }
 
-        /// <summary>
-        /// Builds a single food item card as a Panel control.
-        /// The card contains: category badge, item name, price, and +/– buttons.
-        /// This method is called once per menu item during LoadMenuCards().
-        /// </summary>
+        // ── Card Builder ─────────────────────────────────────────────────
         private Panel CreateMenuItemCard(MenuItem item)
         {
-            const int CardWidth  = 222;
-            const int CardHeight = 185;
+            const int CardWidth  = 240;
+            const int CardHeight = 280;
 
-            // The card itself is just a Panel with a white background
             var card = new Panel
             {
                 Size      = new Size(CardWidth, CardHeight),
                 BackColor = Color.White,
-                Margin    = new Padding(7),
-                Tag       = item.Id   // Store the ID so we can identify this card later
+                Margin    = new Padding(12),
+                Tag       = item.Id
             };
 
-            // Draw a light gray border around the card every time it paints
-            card.Paint += (_, e) =>
+            card.Paint += (s, e) =>
             {
-                using var borderPen = new Pen(Color.FromArgb(210, 210, 210), 1);
-                e.Graphics.DrawRectangle(borderPen, 0, 0, CardWidth - 1, CardHeight - 1);
+                using var pen = new Pen(Color.FromArgb(235, 235, 240), 2);
+                e.Graphics.DrawRectangle(pen, 1, 1, CardWidth - 2, CardHeight - 2);
             };
 
-            // ── Category Banner (red strip at the top of the card) ───────
-            var categoryBanner = new Panel
+            // ── Top Visual Panel ─────────────────────────────────────────
+            var topPanel = new Panel
             {
-                Size      = new Size(CardWidth, 22),
-                Location  = new Point(0, 0),
-                BackColor = Color.FromArgb(218, 41, 28)
+                Size = new Size(CardWidth - 4, 130),
+                Location = new Point(2, 2),
+                BackColor = Color.FromArgb(250, 250, 252)
             };
-            var lblCategory = new Label
+
+            string[] words = item.Name.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string initials = string.Join("", words.Select(w => w[0])).ToUpper();
+            if (initials.Length > 2) initials = initials.Substring(0, 2);
+
+            var pnlImage = new Panel
             {
-                Text      = item.Category,
-                Font      = new Font("Segoe UI", 7.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(255, 210, 200),
-                AutoSize  = false,
-                Size      = new Size(CardWidth, 22),
-                TextAlign = ContentAlignment.MiddleCenter
+                Size = new Size(90, 90),
+                Location = new Point((CardWidth - 90) / 2, 25),
+                BackColor = GetPastelColor(item.Name),
+                Cursor = Cursors.Hand,
+                BackgroundImage = GetFoodIcon(item),
+                BackgroundImageLayout = ImageLayout.Center
             };
-            categoryBanner.Controls.Add(lblCategory);
+            UIStyle.ApplyRoundedCorners(pnlImage, 45);
+
+            var lblCalories = new Label
+            {
+                Text = $"🔥 {GetCalorieInfo(item)} Cal",
+                Font = UIStyle.GetSmallFont(8.5f, FontStyle.Bold),
+                ForeColor = UIStyle.MutedText,
+                AutoSize = true,
+                Location = new Point(10, 10),
+                BackColor = Color.Transparent
+            };
+
+            topPanel.Controls.Add(lblCalories);
+            topPanel.Controls.Add(pnlImage);
 
             // ── Item Name ────────────────────────────────────────────────
             var lblName = new Label
             {
                 Text      = item.Name,
-                Font      = new Font("Segoe UI", 10f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(40, 40, 40),
+                Font      = UIStyle.GetBodyFont(10.5f, FontStyle.Bold),
+                ForeColor = UIStyle.DarkText,
                 AutoSize  = false,
-                Size      = new Size(CardWidth - 10, 50),
-                Location  = new Point(5, 27),
-                TextAlign = ContentAlignment.MiddleCenter
+                Size      = new Size(CardWidth - 20, 42),
+                Location  = new Point(10, 140),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor    = Cursors.Hand
             };
 
-            // ── Price (red, bold) ─────────────────────────────────────────
+            // ── Price ────────────────────────────────────────────────────
             var lblPrice = new Label
             {
                 Text      = $"₱{item.Price:F2}",
-                Font      = new Font("Segoe UI", 14f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(218, 41, 28),
+                Font      = UIStyle.GetSubHeaderFont(13f),
+                ForeColor = UIStyle.RedPrimary,
                 AutoSize  = false,
-                Size      = new Size(CardWidth, 32),
-                Location  = new Point(0, 80),
-                TextAlign = ContentAlignment.MiddleCenter
+                Size      = new Size(CardWidth, 25),
+                Location  = new Point(0, 185),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Cursor    = Cursors.Hand
             };
 
-            // ── Quantity Label — shows how many are in the cart ──────────
-            // Read initial value from _uiQuantities (0 if not yet added)
+            // ── Quantity Section ─────────────────────────────────────────
             int currentQty = _uiQuantities.GetValueOrDefault(item.Id, 0);
+
+            var qtyPanel = new Panel
+            {
+                Size = new Size(CardWidth, 45),
+                Location = new Point(0, 220)
+            };
+
             var lblQty = new Label
             {
-                Name      = $"lblQty_{item.Id}",  // Unique name for later lookup
+                Name      = $"lblQty_{item.Id}",
                 Text      = currentQty.ToString(),
-                Font      = new Font("Segoe UI", 13f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(40, 40, 40),
+                Font      = UIStyle.GetSubHeaderFont(13f),
+                ForeColor = UIStyle.DarkText,
                 AutoSize  = false,
-                Size      = new Size(52, 42),
-                Location  = new Point(85, 125),
+                Size      = new Size(70, 35),
+                Location  = new Point(85, 5),
                 TextAlign = ContentAlignment.MiddleCenter
             };
 
-            // ── Minus Button (−) ─────────────────────────────────────────
-            var btnMinus = BuildQtyButton("−", new Point(30, 125));
+            // Minus Button (−)
+            var btnMinus = new Button
+            {
+                Text      = "−",
+                Font      = UIStyle.GetSubHeaderFont(13f),
+                BackColor = UIStyle.RedPrimary,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Size      = new Size(35, 35),
+                Location  = new Point(45, 5),
+                Cursor    = Cursors.Hand
+            };
+            btnMinus.FlatAppearance.BorderSize = 0;
+            UIStyle.ApplyRoundedCorners(btnMinus, 17);
+
             btnMinus.Click += (_, _) =>
             {
-                // Only decrease if quantity is greater than 0
                 if (_uiQuantities.GetValueOrDefault(item.Id, 0) <= 0) return;
 
-                _uiQuantities[item.Id]--;                         // Update UI tracker
-                KioskSession.CurrentOrder.RemoveItem(item.Id);    // Update Order (Member 2)
-                lblQty.Text = _uiQuantities[item.Id].ToString();  // Refresh label
+                _uiQuantities[item.Id]--;
+                KioskSession.CurrentOrder.RemoveItem(item.Id);
+                lblQty.Text = _uiQuantities[item.Id].ToString();
                 RefreshCartFooter();
             };
 
-            // ── Plus Button (+) ───────────────────────────────────────────
-            var btnPlus = BuildQtyButton("+", new Point(140, 125));
+            // Plus Button (+)
+            var btnPlus = new Button
+            {
+                Text      = "+",
+                Font      = UIStyle.GetSubHeaderFont(13f),
+                BackColor = UIStyle.RedPrimary,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Size      = new Size(35, 35),
+                Location  = new Point(160, 5),
+                Cursor    = Cursors.Hand
+            };
+            btnPlus.FlatAppearance.BorderSize = 0;
+            UIStyle.ApplyRoundedCorners(btnPlus, 17);
+
             btnPlus.Click += (_, _) =>
             {
-                _uiQuantities.TryAdd(item.Id, 0);                 // Initialize if first time
-                _uiQuantities[item.Id]++;                         // Update UI tracker
-                KioskSession.CurrentOrder.AddItem(item, 1);       // Update Order (Member 2)
-                lblQty.Text = _uiQuantities[item.Id].ToString();  // Refresh label
+                _uiQuantities.TryAdd(item.Id, 0);
+                _uiQuantities[item.Id]++;
+                KioskSession.CurrentOrder.AddItem(item, 1);
+                lblQty.Text = _uiQuantities[item.Id].ToString();
                 RefreshCartFooter();
             };
 
-            // ── Assemble the card ─────────────────────────────────────────
-            card.Controls.Add(categoryBanner);
+            qtyPanel.Controls.Add(btnMinus);
+            qtyPanel.Controls.Add(lblQty);
+            qtyPanel.Controls.Add(btnPlus);
+
+            // Assemble
+            card.Controls.Add(topPanel);
             card.Controls.Add(lblName);
             card.Controls.Add(lblPrice);
-            card.Controls.Add(lblQty);
-            card.Controls.Add(btnMinus);
-            card.Controls.Add(btnPlus);
+            card.Controls.Add(qtyPanel);
+
+            // Body clicks open customization dialog
+            card.Click += CardBody_Click;
+            topPanel.Click += CardBody_Click;
+            pnlImage.Click += CardBody_Click;
+            lblName.Click += CardBody_Click;
+            lblPrice.Click += CardBody_Click;
+
+            UIStyle.ApplyRoundedCorners(card, 16);
 
             return card;
         }
 
-        /// <summary>
-        /// Helper: creates a small red +/– button for the food cards.
-        /// </summary>
-        private static Button BuildQtyButton(string symbol, Point position)
+        // ── Card Click Handler (Open Customization Modal) ───────────────
+        private void CardBody_Click(object? sender, EventArgs e)
         {
-            var btn = new Button
+            Control? ctrl = sender as Control;
+            int itemId = 0;
+            while (ctrl != null)
             {
-                Text      = symbol,
-                Font      = new Font("Segoe UI", 14f, FontStyle.Bold),
-                BackColor = Color.FromArgb(218, 41, 28),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat,
-                Size      = new Size(42, 42),
-                Location  = position,
-                Cursor    = Cursors.Hand
-            };
-            btn.FlatAppearance.BorderSize = 0;
-            return btn;
+                if (ctrl.Tag is int id)
+                {
+                    itemId = id;
+                    break;
+                }
+                ctrl = ctrl.Parent;
+            }
+
+            if (itemId == 0) return;
+
+            MenuItem? item = MenuRepository.GetById(itemId);
+            if (item == null) return;
+
+            // Open customization dialog
+            using var modal = new FormCustomization(item);
+            if (modal.ShowDialog(this) == DialogResult.OK)
+            {
+                int quantity = modal.SelectedQuantity;
+                if (quantity > 0)
+                {
+                    _uiQuantities.TryAdd(item.Id, 0);
+                    _uiQuantities[item.Id] += quantity;
+                    
+                    // Add details to order
+                    KioskSession.CurrentOrder.AddItem(item, quantity);
+
+                    // Refresh specific label
+                    var qtyLabel = this.Controls.Find($"lblQty_{item.Id}", true).FirstOrDefault() as Label;
+                    if (qtyLabel != null)
+                    {
+                        qtyLabel.Text = _uiQuantities[item.Id].ToString();
+                    }
+                    RefreshCartFooter();
+                }
+            }
+        }
+
+        // ── Programmatic Icon Vector Drawing Helper ──────────────────────
+        private Image GetFoodIcon(MenuItem item)
+        {
+            Bitmap bmp = new Bitmap(90, 90);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                string name = item.Name.ToLower();
+                string category = item.Category.ToLower();
+
+                if (name.Contains("chicken") || category.Contains("chicken"))
+                {
+                    // Draw drumstick bone
+                    g.FillEllipse(Brushes.White, 20, 60, 12, 12);
+                    g.FillEllipse(Brushes.White, 28, 62, 12, 12);
+                    using (Pen bonePen = new Pen(Color.White, 8))
+                    {
+                        g.DrawLine(bonePen, 30, 60, 45, 45);
+                    }
+                    // Golden brown meat
+                    using (var brush = new SolidBrush(Color.FromArgb(205, 133, 63)))
+                    {
+                        g.FillEllipse(brush, 35, 20, 40, 35);
+                    }
+                }
+                else if (name.Contains("spaghetti") || category.Contains("pasta"))
+                {
+                    // Plate
+                    g.FillEllipse(Brushes.White, 10, 10, 70, 70);
+                    g.DrawEllipse(Pens.LightGray, 10, 10, 70, 70);
+                    // Golden noodles
+                    using (var noodlePen = new Pen(Color.FromArgb(255, 215, 0), 4))
+                    {
+                        g.DrawArc(noodlePen, 25, 25, 40, 40, 0, 180);
+                        g.DrawArc(noodlePen, 20, 30, 45, 30, 45, 180);
+                        g.DrawArc(noodlePen, 22, 22, 40, 40, 90, 180);
+                    }
+                    // Red sauce
+                    g.FillEllipse(Brushes.Red, 35, 35, 20, 20);
+                }
+                else if (name.Contains("burger") || category.Contains("burger"))
+                {
+                    // Bottom bun
+                    using (var bunBrush = new SolidBrush(Color.FromArgb(222, 184, 135)))
+                    {
+                        g.FillEllipse(bunBrush, 15, 50, 60, 20);
+                    }
+                    // Patty
+                    using (var pattyBrush = new SolidBrush(Color.FromArgb(139, 69, 19)))
+                    {
+                        g.FillRectangle(pattyBrush, 15, 43, 60, 10);
+                    }
+                    // Cheese
+                    g.FillPolygon(Brushes.Gold, new Point[] {
+                        new Point(12, 43), new Point(78, 43), new Point(45, 50)
+                    });
+                    // Top bun
+                    using (var bunBrush = new SolidBrush(Color.FromArgb(222, 184, 135)))
+                    {
+                        g.FillPie(bunBrush, 15, 20, 60, 40, 180, 180);
+                    }
+                }
+                else if (name.Contains("hotdog") || category.Contains("hotdog"))
+                {
+                    // Bun
+                    using (var bunBrush = new SolidBrush(Color.FromArgb(222, 184, 135)))
+                    {
+                        g.FillEllipse(bunBrush, 15, 30, 60, 30);
+                    }
+                    // Sausage
+                    using (var sausageBrush = new SolidBrush(Color.FromArgb(178, 34, 34)))
+                    {
+                        g.FillRectangle(sausageBrush, 10, 40, 70, 12);
+                        g.FillEllipse(sausageBrush, 5, 40, 12, 12);
+                        g.FillEllipse(sausageBrush, 73, 40, 12, 12);
+                    }
+                    // Mustard
+                    using (var mustardPen = new Pen(Color.Gold, 2))
+                    {
+                        g.DrawArc(mustardPen, 15, 38, 15, 12, 0, 180);
+                        g.DrawArc(mustardPen, 35, 38, 15, 12, 0, 180);
+                        g.DrawArc(mustardPen, 55, 38, 15, 12, 0, 180);
+                    }
+                }
+                else if (name.Contains("fries") || category.Contains("sides"))
+                {
+                    // Red Box
+                    g.FillPolygon(Brushes.Red, new Point[] {
+                        new Point(25, 40), new Point(65, 40), new Point(60, 80), new Point(30, 80)
+                    });
+                    // Golden Fries
+                    using (var friesPen = new Pen(Color.Gold, 4))
+                    {
+                        g.DrawLine(friesPen, 30, 45, 20, 15);
+                        g.DrawLine(friesPen, 38, 45, 30, 10);
+                        g.DrawLine(friesPen, 45, 45, 45, 12);
+                        g.DrawLine(friesPen, 52, 45, 60, 10);
+                        g.DrawLine(friesPen, 60, 45, 70, 15);
+                    }
+                    // Smiling logo print
+                    using (var smilePen = new Pen(Color.Gold, 3))
+                    {
+                        g.DrawArc(smilePen, 35, 50, 20, 15, 0, 180);
+                    }
+                }
+                else if (name.Contains("pie") || name.Contains("sundae") || category.Contains("dessert"))
+                {
+                    if (name.Contains("pie"))
+                    {
+                        // Golden brown pie crust
+                        using (var pieBrush = new SolidBrush(Color.FromArgb(244, 164, 96)))
+                        {
+                            g.FillRectangle(pieBrush, 15, 30, 60, 30);
+                            g.FillEllipse(pieBrush, 10, 30, 10, 30);
+                            g.FillEllipse(pieBrush, 70, 30, 10, 30);
+                        }
+                        // Flaky lines
+                        using (var crustPen = new Pen(Color.FromArgb(210, 105, 30), 2))
+                        {
+                            g.DrawLine(crustPen, 25, 30, 25, 60);
+                            g.DrawLine(crustPen, 40, 30, 40, 60);
+                            g.DrawLine(crustPen, 55, 30, 55, 60);
+                        }
+                    }
+                    else // Sundae
+                    {
+                        // Glass cup
+                        g.FillPolygon(new SolidBrush(Color.FromArgb(200, 240, 255)), new Point[] {
+                            new Point(25, 40), new Point(65, 40), new Point(55, 80), new Point(35, 80)
+                        });
+                        // Swirly whipped cream
+                        g.FillEllipse(Brushes.White, 30, 20, 30, 30);
+                        g.FillEllipse(Brushes.White, 35, 10, 20, 20);
+                        // Red cherry/syrup top
+                        g.FillEllipse(Brushes.Crimson, 40, 8, 10, 10);
+                    }
+                }
+                else if (name.Contains("juice") || name.Contains("coke") || name.Contains("cola") || category.Contains("drinks"))
+                {
+                    // Cup
+                    Brush cupBrush = name.Contains("juice") ? Brushes.Orange : Brushes.Red;
+                    g.FillPolygon(cupBrush, new Point[] {
+                        new Point(25, 30), new Point(65, 30), new Point(58, 80), new Point(32, 80)
+                    });
+                    // White Lid
+                    g.FillEllipse(Brushes.White, 22, 25, 46, 10);
+                    // Straw
+                    using (var strawPen = new Pen(Color.White, 5))
+                    {
+                        g.DrawLine(strawPen, 45, 30, 55, 5);
+                    }
+                    using (var stripePen = new Pen(Color.Red, 2))
+                    {
+                        g.DrawLine(stripePen, 48, 22, 51, 14);
+                    }
+                }
+                else // Default / Rice Meals
+                {
+                    // Rice bowl base
+                    g.FillPie(Brushes.White, 15, 30, 60, 50, 0, 180);
+                    g.DrawArc(Pens.Gray, 15, 30, 60, 50, 0, 180);
+                    // Fluffy white rice
+                    g.FillEllipse(Brushes.White, 25, 20, 40, 30);
+                    // Brown gravy
+                    using (var gravyBrush = new SolidBrush(Color.FromArgb(139, 69, 19)))
+                    {
+                        g.FillEllipse(gravyBrush, 35, 25, 20, 15);
+                    }
+                }
+            }
+            return bmp;
+        }
+
+        private static int GetCalorieInfo(MenuItem item)
+        {
+            string name = item.Name.ToLower();
+            if (name.Contains("1 pc") || name.Contains("single")) return 320;
+            if (name.Contains("2 pc") || name.Contains("double")) return 640;
+            if (name.Contains("6 pc") || name.Contains("bucket")) return 1800;
+            if (name.Contains("spaghetti")) return 450;
+            if (name.Contains("yumburger")) return 350;
+            if (name.Contains("hotdog")) return 390;
+            if (name.Contains("fries")) return 280;
+            if (name.Contains("pie")) return 250;
+            if (name.Contains("sundae")) return 220;
+            if (name.Contains("juice")) return 110;
+            if (name.Contains("coke")) return 140;
+            if (name.Contains("steak")) return 480;
+            return 400;
         }
 
         // ── Footer Refresh ───────────────────────────────────────────────
-
-        /// <summary>
-        /// Updates the bottom footer bar with total item count and subtotal.
-        /// Called every time a + or – button is clicked.
-        /// </summary>
         private void RefreshCartFooter()
         {
-            int     totalItems = _uiQuantities.Values.Sum();
-            decimal subtotal   = KioskSession.CurrentOrder.CalculateSubtotal(); // Member 2
-            lblCartInfo.Text   = $"{totalItems} item(s)   |   ₱{subtotal:F2}";
+            int totalItems = _uiQuantities.Values.Sum();
+            decimal subtotal = KioskSession.CurrentOrder.CalculateSubtotal();
+            lblCartInfo.Text = $"🛒 {totalItems} item(s) in Cart  |  Total: ₱{subtotal:F2}";
         }
 
         // ── Button Events ────────────────────────────────────────────────
-
         private void BtnBack_Click(object sender, EventArgs e)
         {
             _opener.Show();
@@ -253,7 +666,6 @@ namespace JollibeeKiosk
 
         private void BtnViewCart_Click(object sender, EventArgs e)
         {
-            // Input validation — do not allow empty cart
             if (KioskSession.CurrentOrder.Items.Count == 0)
             {
                 MessageBox.Show(
@@ -269,3 +681,4 @@ namespace JollibeeKiosk
         }
     }
 }
+

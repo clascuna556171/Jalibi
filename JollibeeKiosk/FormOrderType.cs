@@ -1,88 +1,125 @@
-// ============================================================
-//  FormOrderType.cs  —  Screen 2: DINE IN / TAKE OUT
-//  Owner: Leader (Member 3)
-//
-//  HOW THIS SCREEN WORKS:
-//    The customer chooses whether they will eat inside or take
-//    the food home. Their choice is saved in KioskSession so
-//    every other form can read it.
-//
-//  KEY CONCEPT — THE OPENER PATTERN:
-//    Every form receives a "Form opener" in its constructor.
-//    The opener is the form that opened this one. This allows
-//    the Back button to show the correct previous screen.
-//
-//    Example: Form1 opens FormOrderType → Form1 is the opener.
-//             FormOrderType Back button → shows Form1, closes itself.
-//
-//  NAVIGATION:
-//    DINE IN  button → saves DineIn,  hides this, opens FormMenu
-//    TAKE OUT button → saves TakeOut, hides this, opens FormMenu
-//    BACK     button → shows opener (Form1), closes this
-// ============================================================
+using System;
+using System.Drawing;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using JollibeeKiosk.Services;
+using JollibeeKiosk.Models;
+
 namespace JollibeeKiosk
 {
     /// <summary>
     /// Screen 2 — Lets the customer choose Dine In or Take Out.
+    /// Features large square card options with hover and selection animations.
     /// </summary>
     public partial class FormOrderType : Form
     {
-        // ── Private field ────────────────────────────────────────────────
-        /// <summary>
-        /// The form that opened this one (Form1 / Welcome screen).
-        /// Stored so the Back button can show it again.
-        /// </summary>
         private readonly Form _opener;
 
-        // ── Constructor ──────────────────────────────────────────────────
-        /// <summary>
-        /// Creates the Order Type screen.
-        /// </summary>
-        /// <param name="opener">
-        ///   The form that navigated here (Form1).
-        ///   Passed in so we can show it again when the customer presses Back.
-        /// </param>
         public FormOrderType(Form opener)
         {
-            _opener = opener;          // Save the reference for later (Back button)
-            InitializeComponent();     // Build UI from FormOrderType.Designer.cs
+            _opener = opener;
+            InitializeComponent();
+            SetupModernUI();
         }
 
-        // ── Button Events ────────────────────────────────────────────────
-
-        /// <summary>
-        /// Customer chose DINE IN.
-        ///   1. Save the choice to the shared order.
-        ///   2. Open the Menu screen, passing "this" as the opener.
-        ///   3. Hide this form.
-        /// </summary>
-        private void BtnDineIn_Click(object sender, EventArgs e)
+        // ── Custom Setup ─────────────────────────────────────────────────
+        private void SetupModernUI()
         {
-            KioskSession.CurrentOrder.OrderType = OrderType.DineIn;  // 1. Save choice
-            new FormMenu(this).Show();                                 // 2. Open Menu
-            this.Hide();                                               // 3. Hide this
+            this.BackColor = UIStyle.LightBg;
+
+            // 1. Header Styling
+            panelHeader.BackColor = Color.White;
+            lblTitle.Text = "Where will you be eating today?";
+            lblTitle.Font = UIStyle.GetHeaderFont(24f);
+            lblTitle.ForeColor = UIStyle.DarkText;
+
+            // Paint bottom border under header
+            panelHeader.Paint += (s, e) =>
+            {
+                using var pen = new Pen(UIStyle.BorderColor, 2);
+                e.Graphics.DrawLine(pen, 0, panelHeader.Height - 1, panelHeader.Width, panelHeader.Height - 1);
+            };
+
+            // 2. Dine-In Card Styling
+            StyleCardButton(btnDineIn, "🍽️\n\nDine In", "Eat inside our clean restaurant");
+            
+            // 3. Take-Out Card Styling
+            StyleCardButton(btnTakeOut, "🥡\n\nTake Out", "Take your hot meals home");
+
+            // 4. Back Button Styling
+            btnBack.Font = UIStyle.GetBodyFont(11f, FontStyle.Bold);
+            btnBack.ForeColor = UIStyle.MutedText;
+            btnBack.BackColor = Color.White;
+            btnBack.FlatStyle = FlatStyle.Flat;
+            btnBack.FlatAppearance.BorderSize = 1;
+            btnBack.FlatAppearance.BorderColor = UIStyle.BorderColor;
+            btnBack.Size = new Size(130, 45);
+            UIStyle.ApplyRoundedCorners(btnBack, 22);
         }
 
-        /// <summary>
-        /// Customer chose TAKE OUT.
-        /// Same logic as Dine In but saves TakeOut.
-        /// </summary>
-        private void BtnTakeOut_Click(object sender, EventArgs e)
+        private void StyleCardButton(Button btn, string title, string subtitle)
         {
+            btn.FlatStyle = FlatStyle.Flat;
+            btn.BackColor = Color.White;
+            btn.ForeColor = UIStyle.DarkText;
+            btn.Font = UIStyle.GetHeaderFont(20f);
+            btn.FlatAppearance.BorderSize = 2;
+            btn.FlatAppearance.BorderColor = UIStyle.BorderColor;
+            btn.FlatAppearance.MouseOverBackColor = Color.FromArgb(255, 253, 235); // Soft yellow highlight
+            btn.FlatAppearance.MouseDownBackColor = UIStyle.YellowAccent;
+            btn.Cursor = Cursors.Hand;
+
+            // Set up dual line text
+            btn.Text = title;
+
+            // Apply round region to the card
+            UIStyle.ApplyRoundedCorners(btn, 24);
+
+            // Add custom border painting or hover events
+            btn.MouseEnter += (s, e) => { btn.FlatAppearance.BorderColor = UIStyle.YellowAccent; };
+            btn.MouseLeave += (s, e) => { btn.FlatAppearance.BorderColor = UIStyle.BorderColor; };
+        }
+
+        // ── Click Interactions with Highlights ───────────────────────────
+        private async void BtnDineIn_Click(object sender, EventArgs e)
+        {
+            // Flash highlight
+            btnDineIn.BackColor = UIStyle.YellowAccent;
+            btnDineIn.FlatAppearance.BorderColor = UIStyle.YellowAccent;
+            btnDineIn.Refresh();
+            
+            await Task.Delay(250); // Highlight duration before transition
+
+            KioskSession.CurrentOrder.OrderType = OrderType.DineIn;
+            new FormMenu(this).Show();
+            
+            this.Hide();
+            btnDineIn.BackColor = Color.White; // Reset background for back navigation
+            btnDineIn.FlatAppearance.BorderColor = UIStyle.BorderColor;
+        }
+
+        private async void BtnTakeOut_Click(object sender, EventArgs e)
+        {
+            // Flash highlight
+            btnTakeOut.BackColor = UIStyle.YellowAccent;
+            btnTakeOut.FlatAppearance.BorderColor = UIStyle.YellowAccent;
+            btnTakeOut.Refresh();
+            
+            await Task.Delay(250);
+
             KioskSession.CurrentOrder.OrderType = OrderType.TakeOut;
             new FormMenu(this).Show();
+            
             this.Hide();
+            btnTakeOut.BackColor = Color.White;
+            btnTakeOut.FlatAppearance.BorderColor = UIStyle.BorderColor;
         }
 
-        /// <summary>
-        /// Customer pressed Back.
-        ///   1. Show the opener form (Form1/Welcome).
-        ///   2. Close (destroy) this form — no longer needed.
-        /// </summary>
         private void BtnBack_Click(object sender, EventArgs e)
         {
-            _opener.Show();   // 1. Show the form that opened this one
-            this.Close();     // 2. Close and free memory for this form
+            _opener.Show();
+            this.Close();
         }
     }
 }
+
